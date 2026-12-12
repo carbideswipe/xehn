@@ -1,0 +1,91 @@
+name: Package XEHN v1.1.66
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout v1.1.66
+        uses: actions/checkout@v7
+        with:
+          ref: v1.1.66
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download and verify Mihomo
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $version = 'v1.19.33'
+          $archive = Join-Path $env:RUNNER_TEMP 'mihomo-windows-amd64-v1.19.33.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'mihomo-v1.19.33'
+          $url = "https://github.com/MetaCubeX/mihomo/releases/download/$version/mihomo-windows-amd64-$version.zip"
+          $expectedSha256 = '6ab2180875f9f6fff8b19386d760daec257f66b45f72b3afc650634272fa837a'
+
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actualSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "Mihomo ZIP SHA-256 不匹配：$actualSha256"
+          }
+
+          New-Item -ItemType Directory -Force -Path $extract | Out-Null
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+
+          $mihomo = Get-ChildItem -LiteralPath $extract -Filter 'mihomo.exe' -File -Recurse |
+            Select-Object -First 1
+          if (-not $mihomo) {
+            throw 'Mihomo 压缩包内没有 mihomo.exe'
+          }
+
+          New-Item -ItemType Directory -Force -Path '.\core' | Out-Null
+          Copy-Item -LiteralPath $mihomo.FullName -Destination '.\core\mihomo.exe' -Force
+
+      - name: Test
+        shell: pwsh
+        run: go test ./...
+
+      - name: Align bundled core version notice
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = '.\THIRD_PARTY_NOTICES.md'
+          $text = Get-Content -LiteralPath $path -Raw
+
+          $old = '- **mihomo**: `Mihomo Meta v1.19.32 windows amd64 with go1.26.8` (build tag `with_gvisor`)'
+          if (-not $text.Contains($old)) {
+            throw 'THIRD_PARTY_NOTICES.md 中 Mihomo 版本记录与预期不符，请检查后更新此步骤。'
+          }
+
+          $new = '- **mihomo**: `Mihomo Meta v1.19.33 windows amd64` (source tag: https://github.com/MetaCubeX/mihomo/tree/v1.19.33; release ZIP SHA-256: `6ab2180875f9f6fff8b19386d760daec257f66b45f72b3afc650634272fa837a`)'
+          $text = $text.Replace($old, $new)
+          [System.IO.File]::WriteAllText(
+            (Resolve-Path -LiteralPath $path).Path,
+            $text,
+            [System.Text.UTF8Encoding]::new($false)
+          )
+
+      - name: Build portable ZIP
+        shell: pwsh
+        run: |
+          $mihomoPath = (Resolve-Path '.\core\mihomo.exe').Path
+          .\pack.ps1 -Version '1.1.66' -MihomoPath $mihomoPath
+
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/XEHN.1.1.66.zip
+          if-no-files-found: error
+          retention-days: 14
+          archive: false
