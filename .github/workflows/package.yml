@@ -44,11 +44,15 @@ jobs:
           New-Item -ItemType Directory -Force -Path $extract | Out-Null
           Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
 
-          $mihomo = Get-ChildItem -LiteralPath $extract -Filter 'mihomo.exe' -File -Recurse |
+          # 官方 ZIP 内的文件叫 mihomo-windows-amd64.exe，不是 mihomo.exe。
+          $mihomo = Get-ChildItem -LiteralPath $extract -Filter 'mihomo-windows-amd64.exe' -File -Recurse |
             Select-Object -First 1
 
           if (-not $mihomo) {
-            throw 'Mihomo 压缩包内没有 mihomo.exe'
+            Write-Host 'ZIP 中的文件清单：'
+            Get-ChildItem -LiteralPath $extract -File -Recurse |
+              ForEach-Object { Write-Host $_.FullName }
+            throw 'Mihomo ZIP 中没有 mihomo-windows-amd64.exe'
           }
 
           New-Item -ItemType Directory -Force -Path '.\core' | Out-Null
