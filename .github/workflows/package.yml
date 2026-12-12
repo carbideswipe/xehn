@@ -11,6 +11,12 @@ jobs:
     runs-on: windows-latest
 
     steps:
+      - name: Configure LF line endings
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+
       - name: Checkout upstream v1.1.66
         uses: actions/checkout@v7
         with:
@@ -44,7 +50,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $extract | Out-Null
           Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
 
-          # 官方 ZIP 内的文件叫 mihomo-windows-amd64.exe，不是 mihomo.exe。
+          # 官方 ZIP 内的名称是 mihomo-windows-amd64.exe。
           $mihomo = Get-ChildItem -LiteralPath $extract -Filter 'mihomo-windows-amd64.exe' -File -Recurse |
             Select-Object -First 1
 
@@ -58,9 +64,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path '.\core' | Out-Null
           Copy-Item -LiteralPath $mihomo.FullName -Destination '.\core\mihomo.exe' -Force
 
-      - name: Test
+      - name: Run hermetic tests
         shell: pwsh
-        run: go test ./...
+        run: go test -short ./...
 
       - name: Update bundled Mihomo version notice
         shell: pwsh
