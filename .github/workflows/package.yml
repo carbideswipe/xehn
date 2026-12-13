@@ -39,32 +39,26 @@ jobs:
           $extract = Join-Path $env:RUNNER_TEMP 'mihomo-v1.19.33'
           $url = 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.33/mihomo-windows-amd64-v1.19.33.zip'
           $expectedSha256 = '6ab2180875f9f6fff8b19386d760daec257f66b45f72b3afc650634272fa837a'
-
           Invoke-WebRequest -Uri $url -OutFile $archive
 
           $actualSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
           if ($actualSha256 -ne $expectedSha256) {
-            throw "Mihomo ZIP SHA-256 不匹配：$actualSha256"
+            throw "Mihomo ZIP SHA-256 mismatch: $actualSha256"
           }
 
           New-Item -ItemType Directory -Force -Path $extract | Out-Null
           Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
-
-          # 官方 ZIP 内的名称是 mihomo-windows-amd64.exe。
           $mihomo = Get-ChildItem -LiteralPath $extract -Filter 'mihomo-windows-amd64.exe' -File -Recurse |
             Select-Object -First 1
-
           if (-not $mihomo) {
-            Write-Host 'ZIP 中的文件清单：'
-            Get-ChildItem -LiteralPath $extract -File -Recurse |
-              ForEach-Object { Write-Host $_.FullName }
-            throw 'Mihomo ZIP 中没有 mihomo-windows-amd64.exe'
+            Get-ChildItem -LiteralPath $extract -File -Recurse | ForEach-Object { Write-Host $_.FullName }
+            throw 'Mihomo ZIP does not contain mihomo-windows-amd64.exe'
           }
 
           New-Item -ItemType Directory -Force -Path '.\core' | Out-Null
           Copy-Item -LiteralPath $mihomo.FullName -Destination '.\core\mihomo.exe' -Force
 
-      - name: Run hermetic tests
+      - name: Run short tests
         shell: pwsh
         run: go test -short ./...
 
@@ -75,20 +69,29 @@ jobs:
 
           $path = '.\THIRD_PARTY_NOTICES.md'
           $text = Get-Content -LiteralPath $path -Raw
-
           $old = '- **mihomo**: `Mihomo Meta v1.19.32 windows amd64 with go1.26.8` (build tag `with_gvisor`)'
           if (-not $text.Contains($old)) {
-            throw 'THIRD_PARTY_NOTICES.md 中 Mihomo 版本记录与预期不符，请检查后再更新。'
+            throw 'The upstream Mihomo version notice does not match the expected text'
           }
 
           $new = '- **mihomo**: `Mihomo Meta v1.19.33 windows amd64` (source tag: https://github.com/MetaCubeX/mihomo/tree/v1.19.33; release ZIP SHA-256: `6ab2180875f9f6fff8b19386d760daec257f66b45f72b3afc650634272fa837a`)'
-          $text = $text.Replace($old, $new)
-
           [System.IO.File]::WriteAllText(
             (Resolve-Path -LiteralPath $path).Path,
-            $text,
+            $text.Replace($old, $new),
             [System.Text.UTF8Encoding]::new($false)
           )
+
+      - name: Install Windows resource compiler
+        shell: pwsh
+        run: |
+          # pack.ps1 looks directly in GOPATH/bin, not on PATH.
+          $env:GOBIN = Join-Path (go env GOPATH) 'bin'
+          go install github.com/akavel/rsrc@v0.10.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $rsrc = Join-Path $env:GOBIN 'rsrc.exe'
+          if (-not (Test-Path -LiteralPath $rsrc -PathType Leaf)) {
+            throw "rsrc.exe not found at $rsrc"
+          }
 
       - name: Build portable ZIP
         shell: pwsh
